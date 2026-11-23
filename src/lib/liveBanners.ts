@@ -276,7 +276,7 @@ export function mapRawSiteBanner(row: RawSiteBanner): SiteBanner {
     subtitle: (row.subtitle ?? '').trim(),
     badgeText: (row.badge_text ?? '').trim(),
     announcementBar: (row.announcement_bar ?? '').trim(),
-    ctaLabel: (row.cta_label ?? '').trim() || 'Explorar catálogo',
+    ctaLabel: (row.cta_label ?? '').trim() || (mode === 'artwork' ? '' : 'Explorar catálogo'),
     secondaryCtaLabel: (row.secondary_cta_label ?? '').trim(),
     actionType,
     actionValue: (row.action_value ?? '').trim(),

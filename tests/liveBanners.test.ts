@@ -142,4 +142,33 @@ test('action resolver handles category, product, whatsapp and external URLs clea
   );
 });
 
+test('mapRawSiteBanner preserves empty CTA on artwork banners so built-in artwork copy is not overlaid', () => {
+  const artworkMapped = mapRawSiteBanner({
+    id: 'art-1',
+    name: 'Campanha Bond Chopp',
+    mode: 'artwork',
+    theme_preset: 'promocao',
+    eyebrow: null,
+    headline: null,
+    subtitle: null,
+    badge_text: null,
+    announcement_bar: null,
+    cta_label: '',
+    secondary_cta_label: null,
+    action_type: 'catalog',
+    action_value: '',
+    desktop_image_url: 'https://cdn.example/bond-chopp.webp',
+    mobile_image_url: '',
+    image_alt: 'Campanha Bond Chopp',
+    featured_product_slugs: [],
+    starts_on: null,
+    ends_on: null,
+    sort_order: 1,
+    active: true,
+  });
+
+  assert.equal(artworkMapped.mode, 'artwork');
+  assert.equal(artworkMapped.ctaLabel, '');
+});
+
 console.log(`\nAll ${passed} liveBanners tests passed!`);

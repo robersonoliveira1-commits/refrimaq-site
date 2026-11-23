@@ -6,6 +6,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Pause,
+  Play,
 } from 'lucide-react';
 import { CatalogProduct, REFRIMAQ_WHATSAPP_PRIMARY } from '../lib/quoteEngine';
 import { SiteBanner, buildBannerWhatsAppUrl, getHeroTheme } from '../lib/liveBanners';
@@ -230,6 +232,7 @@ function DefaultInstitutionalHero({
 interface DynamicSlideProps {
   banner: SiteBanner;
   slideIndex: number;
+  isActive?: boolean;
   allProducts: CatalogProduct[];
   defaultFeatured: CatalogProduct[];
   cartSlugs: Set<string>;
@@ -238,7 +241,7 @@ interface DynamicSlideProps {
   onBannerAction: (banner: SiteBanner) => void;
 }
 
-const ARTWORK_COVER_MAX_RATIO_DIFF = 1.22;
+const ARTWORK_COVER_MAX_RATIO_DIFF = 1.08;
 
 function ArtworkBannerMedia({
   desktopUrl,
@@ -251,7 +254,9 @@ function ArtworkBannerMedia({
   alt: string;
   isPrimaryLcp: boolean;
 }) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const [naturalRatio, setNaturalRatio] = useState<number | null>(null);
+  const [boxSize, setBoxSize] = useState<{ width: number; height: number } | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
   );
@@ -264,29 +269,68 @@ function ArtworkBannerMedia({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  const activeSrc = isMobileViewport && mobileUrl ? mobileUrl : desktopUrl;
-  const slotRatio = isMobileViewport ? 750 / 820 : 1920 / 580;
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setBoxSize(prev =>
+          prev &&
+          Math.abs(prev.width - rect.width) < 1 &&
+          Math.abs(prev.height - rect.height) < 1
+            ? prev
+            : { width: rect.width, height: rect.height }
+        );
+      }
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const hasDedicatedMobile = Boolean(mobileUrl?.trim());
+  const useNaturalMobileFlow = isMobileViewport && !hasDedicatedMobile;
+  const activeSrc = isMobileViewport && hasDedicatedMobile && mobileUrl ? mobileUrl : desktopUrl;
+
+  const fallbackRatio = isMobileViewport ? 750 / 820 : 1920 / 580;
+  const renderedRatio =
+    boxSize && boxSize.height > 0 ? boxSize.width / boxSize.height : fallbackRatio;
+
   const needsAmbientContain =
+    !useNaturalMobileFlow &&
     naturalRatio !== null &&
-    Math.max(naturalRatio / slotRatio, slotRatio / naturalRatio) > ARTWORK_COVER_MAX_RATIO_DIFF;
+    Math.max(naturalRatio / renderedRatio, renderedRatio / naturalRatio) >
+      ARTWORK_COVER_MAX_RATIO_DIFF;
 
   return (
-    <>
+    <div ref={containerRef} className="relative w-full h-full flex items-center justify-center">
       {needsAmbientContain && (
         <img
           src={activeSrc}
           alt=""
           aria-hidden="true"
-          className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl brightness-[0.42] saturate-125 pointer-events-none"
+          className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl brightness-[0.48] saturate-125 pointer-events-none"
         />
       )}
-      <picture className="relative z-10 block w-full h-full">
-        {mobileUrl && <source media="(max-width: 639px)" srcSet={mobileUrl} />}
+      <picture
+        className={
+          useNaturalMobileFlow
+            ? 'relative z-10 block w-full'
+            : 'relative z-10 block w-full h-full'
+        }
+      >
+        {hasDedicatedMobile && mobileUrl && (
+          <source media="(max-width: 639px)" srcSet={mobileUrl} />
+        )}
         <img
           src={desktopUrl}
           alt={alt}
           fetchPriority={isPrimaryLcp ? 'high' : 'low'}
-          loading={isPrimaryLcp ? undefined : 'lazy'}
+          decoding="async"
           onLoad={e => {
             const img = e.currentTarget;
             if (img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -294,19 +338,22 @@ function ArtworkBannerMedia({
             }
           }}
           className={
-            needsAmbientContain
-              ? 'w-full h-full object-contain drop-shadow-[0_12px_32px_rgba(0,0,0,0.45)] transition-transform duration-500 ease-smooth group-hover:scale-[1.01]'
+            useNaturalMobileFlow
+              ? 'block w-full h-auto'
+              : needsAmbientContain
+              ? 'w-full h-full object-contain drop-shadow-[0_14px_36px_rgba(0,0,0,0.5)] transition-transform duration-500 ease-smooth group-hover:scale-[1.01]'
               : 'w-full h-full object-cover transition-transform duration-500 ease-smooth group-hover:scale-[1.01]'
           }
         />
       </picture>
-    </>
+    </div>
   );
 }
 
 function DynamicBannerSlide({
   banner,
   slideIndex,
+  isActive = true,
   allProducts,
   defaultFeatured,
   cartSlugs,
@@ -318,8 +365,9 @@ function DynamicBannerSlide({
   const isPrimaryLcp = slideIndex === 0;
   const HeadingTag = slideIndex === 0 ? 'h1' : 'h2';
 
-  // MODE A: Full-Bleed Edge-to-Edge Custom Artwork (100% viewport width on Desktop & Mobile)
+  // MODE A: Full-Bleed Edge-to-Edge Custom Artwork (zero crop on any viewport, mobile to ultrawide)
   if (banner.mode === 'artwork') {
+    const hasDedicatedMobile = Boolean(banner.mobileImageUrl.trim());
     return (
       <div
         className="w-full relative overflow-hidden"
@@ -327,9 +375,12 @@ function DynamicBannerSlide({
       >
         <button
           type="button"
+          tabIndex={isActive ? 0 : -1}
           onClick={() => onBannerAction(banner)}
           aria-label={banner.imageAlt || banner.name}
-          className="group relative block w-full overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/80 aspect-[15/16] sm:aspect-[1920/580] sm:min-h-[340px] sm:max-h-[620px] bg-ink-950"
+          className={`group relative block w-full overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/80 bg-ink-950 ${
+            hasDedicatedMobile ? 'aspect-[15/16] sm:aspect-auto' : ''
+          } sm:h-[380px] md:h-[460px] lg:h-[520px] xl:h-[560px] 2xl:h-[600px]`}
         >
           <ArtworkBannerMedia
             desktopUrl={banner.desktopImageUrl}
@@ -340,7 +391,7 @@ function DynamicBannerSlide({
 
           {banner.ctaLabel && (
             <span
-              className="absolute z-20 bottom-14 sm:bottom-6 right-4 sm:right-8 h-10 sm:h-11 px-4 sm:px-5 rounded-[10px] text-xs sm:text-sm font-medium inline-flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-transform duration-150 group-hover:translate-x-0.5"
+              className="absolute z-20 bottom-3 right-3 sm:bottom-5 sm:right-6 h-9 sm:h-11 px-3.5 sm:px-5 rounded-[10px] text-xs sm:text-sm font-medium inline-flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-transform duration-150 group-hover:translate-x-0.5"
               style={{
                 backgroundColor: theme.primaryBtnBg,
                 color: theme.primaryBtnText,
@@ -496,6 +547,8 @@ function DynamicBannerSlide({
   );
 }
 
+const AUTOPLAY_INTERVAL_MS = 6500;
+
 export default function Hero({
   allProducts,
   featuredProducts,
@@ -506,88 +559,90 @@ export default function Hero({
   onBannerAction,
   cartSlugs,
 }: HeroProps) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const pendingTargetRef = useRef<number | null>(null);
-  const settledIndexRef = useRef<number>(0);
-  const rafRef = useRef<number | null>(null);
-  const debounceRef = useRef<number | null>(null);
-
+  const slideCount = banners.length;
   const [activeSlide, setActiveSlide] = useState(0);
+  const [cycleId, setCycleId] = useState(0);
   const [statusAnnouncement, setStatusAnnouncement] = useState('');
 
-  const slideCount = banners.length;
-
-  const getNearestSlideIndex = useCallback((): number => {
-    const track = trackRef.current;
-    if (!track || slideCount <= 1) return 0;
-    const width = track.clientWidth;
-    if (width <= 0) return 0;
-    return Math.max(0, Math.min(slideCount - 1, Math.round(track.scrollLeft / width)));
-  }, [slideCount]);
-
-  const scrollToSlide = useCallback(
-    (targetIndex: number) => {
-      const track = trackRef.current;
-      if (!track || slideCount <= 1) return;
-      const wrapped = ((targetIndex % slideCount) + slideCount) % slideCount;
-      pendingTargetRef.current = wrapped;
-      setActiveSlide(wrapped);
-      const slideEl = track.children[wrapped] as HTMLElement | undefined;
-      if (slideEl) {
-        const delta = slideEl.offsetLeft - track.scrollLeft;
-        track.scrollBy({ left: delta });
-      }
-    },
-    [slideCount]
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  );
+  const [userPaused, setUserPaused] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [isTabHidden, setIsTabHidden] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.visibilityState === 'hidden' : false
   );
 
-  // Sync active marker on scroll (rAF-throttled) and announce status on settle (scrollend or debounced scroll)
+  const remainingMsRef = useRef<number>(AUTOPLAY_INTERVAL_MS);
+  const startedAtRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const safeActiveSlide = slideCount > 0 ? activeSlide % slideCount : 0;
+
+  // Listen to OS prefers-reduced-motion changes
   useEffect(() => {
-    const track = trackRef.current;
-    if (!track || slideCount <= 1) return;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
-    const handleSettled = () => {
-      const nearest = getNearestSlideIndex();
-      pendingTargetRef.current = null;
-      setActiveSlide(nearest);
-      if (nearest !== settledIndexRef.current) {
-        settledIndexRef.current = nearest;
-        const slideName = banners[nearest]?.headline || banners[nearest]?.name || '';
-        setStatusAnnouncement(`Slide ${nearest + 1} de ${slideCount}: ${slideName}`);
+  // Pause cleanly when browser tab goes to background
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibility = () => setIsTabHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  const goToSlide = useCallback(
+    (targetIndex: number, announce = true) => {
+      if (slideCount <= 1) return;
+      const wrapped = ((targetIndex % slideCount) + slideCount) % slideCount;
+      remainingMsRef.current = AUTOPLAY_INTERVAL_MS;
+      startedAtRef.current = null;
+      setActiveSlide(wrapped);
+      setCycleId(c => c + 1);
+      if (announce) {
+        const slideName = banners[wrapped]?.headline || banners[wrapped]?.name || '';
+        setStatusAnnouncement(`Slide ${wrapped + 1} de ${slideCount}: ${slideName}`);
       }
-    };
+    },
+    [banners, slideCount]
+  );
 
-    const supportsScrollEnd = 'onscrollend' in window;
+  const isAutoplayRunning =
+    slideCount > 1 &&
+    !userPaused &&
+    !isHovered &&
+    !isFocused &&
+    !isTabHidden &&
+    !prefersReducedMotion;
 
-    const handleScroll = () => {
-      if (pendingTargetRef.current === null && rafRef.current === null) {
-        rafRef.current = window.requestAnimationFrame(() => {
-          rafRef.current = null;
-          const nearest = getNearestSlideIndex();
-          setActiveSlide(prev => (prev === nearest ? prev : nearest));
-        });
+  // Synchronized pause/resume timer (stays in lockstep with the progress pill)
+  useEffect(() => {
+    if (!isAutoplayRunning) {
+      if (startedAtRef.current !== null) {
+        const elapsed = performance.now() - startedAtRef.current;
+        remainingMsRef.current = Math.max(250, remainingMsRef.current - elapsed);
+        startedAtRef.current = null;
       }
-
-      if (!supportsScrollEnd) {
-        if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
-        debounceRef.current = window.setTimeout(handleSettled, 140);
-      }
-    };
-
-    track.addEventListener('scroll', handleScroll, { passive: true });
-    if (supportsScrollEnd) {
-      track.addEventListener('scrollend', handleSettled);
+      return;
     }
 
+    startedAtRef.current = performance.now();
+    const timer = window.setTimeout(() => {
+      goToSlide(safeActiveSlide + 1, false);
+    }, remainingMsRef.current);
+
     return () => {
-      track.removeEventListener('scroll', handleScroll);
-      if (supportsScrollEnd) {
-        track.removeEventListener('scrollend', handleSettled);
-      }
-      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
-      if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
+      window.clearTimeout(timer);
     };
-  }, [banners, slideCount, getNearestSlideIndex]);
+  }, [isAutoplayRunning, safeActiveSlide, cycleId, goToSlide]);
 
   // 0 active dynamic campaigns -> preserve exact default institutional Hero
   if (slideCount === 0) {
@@ -609,6 +664,7 @@ export default function Hero({
         <DynamicBannerSlide
           banner={banners[0]}
           slideIndex={0}
+          isActive={true}
           allProducts={allProducts}
           defaultFeatured={featuredProducts}
           cartSlugs={cartSlugs}
@@ -620,123 +676,195 @@ export default function Hero({
     );
   }
 
-  // 2+ active dynamic campaigns -> native scroll-snap accessible carousel
-  const activeBg = getHeroTheme(banners[activeSlide]?.themePreset).sectionBg;
+  // 2+ active dynamic campaigns -> fluid crossfade carousel with comfortable autoplay & pause controls
+  const activeBg = getHeroTheme(banners[safeActiveSlide]?.themePreset).sectionBg;
 
   return (
     <section
       aria-roledescription="carousel"
       aria-label="Campanhas em destaque Refrimaq"
-      className="relative"
+      className="relative select-none"
       style={{ backgroundColor: activeBg }}
+      onFocus={e => {
+        if (e.target.matches(':focus-visible')) {
+          setIsFocused(true);
+        }
+      }}
+      onBlur={e => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setIsFocused(false);
+        }
+      }}
+      onKeyDown={e => {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          goToSlide(safeActiveSlide - 1, true);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          goToSlide(safeActiveSlide + 1, true);
+        }
+      }}
     >
-      {/* Previous / Next Controls placed before track in DOM order (modern-web-guidance: carousel) */}
-      <div className="pointer-events-none hidden sm:flex absolute inset-y-0 inset-x-0 z-20 items-center justify-between px-4">
-        <button
-          type="button"
-          onClick={() => {
-            const base = pendingTargetRef.current ?? activeSlide;
-            scrollToSlide(base - 1);
-          }}
-          aria-label="Campanha anterior"
-          className="pointer-events-auto w-11 h-11 rounded-full bg-ink-950/75 hover:bg-ink-950 border border-white/25 text-white flex items-center justify-center shadow-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white touch-manipulation"
-        >
-          <ChevronLeft size={20} strokeWidth={1.75} />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            const base = pendingTargetRef.current ?? activeSlide;
-            scrollToSlide(base + 1);
-          }}
-          aria-label="Próxima campanha"
-          className="pointer-events-auto w-11 h-11 rounded-full bg-ink-950/75 hover:bg-ink-950 border border-white/25 text-white flex items-center justify-center shadow-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white touch-manipulation"
-        >
-          <ChevronRight size={20} strokeWidth={1.75} />
-        </button>
-      </div>
-
-      {/* Scroll-Snap Native Track */}
+      {/* Slide Stage (Arrows vertically centered on the artwork stage only; hover pauses autoplay) */}
       <div
-        ref={trackRef}
-        tabIndex={0}
-        role="group"
-        aria-label="Slides das campanhas"
-        className="hero-carousel-track focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60"
+        className="relative overflow-hidden"
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+        onTouchStart={e => {
+          const t = e.touches[0];
+          if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={e => {
+          const start = touchStartRef.current;
+          touchStartRef.current = null;
+          const t = e.changedTouches[0];
+          if (!start || !t) return;
+          const dx = t.clientX - start.x;
+          const dy = t.clientY - start.y;
+          if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+            goToSlide(dx < 0 ? safeActiveSlide + 1 : safeActiveSlide - 1, true);
+          }
+        }}
       >
-        {banners.map((banner, idx) => (
-          <div
-            key={banner.id}
-            role="group"
-            aria-roledescription="slide"
-            aria-label={`${idx + 1} de ${slideCount}`}
-            className="hero-carousel-slide"
+        {/* Previous / Next Controls */}
+        <div className="pointer-events-none hidden sm:flex absolute inset-y-0 inset-x-0 z-20 items-center justify-between px-4">
+          <button
+            type="button"
+            onClick={() => goToSlide(safeActiveSlide - 1, true)}
+            aria-label="Campanha anterior"
+            className="pointer-events-auto w-11 h-11 rounded-full bg-ink-950/70 hover:bg-ink-950/95 backdrop-blur-sm border border-white/25 text-white flex items-center justify-center shadow-lg transition-all duration-200 hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-white touch-manipulation"
           >
-            <DynamicBannerSlide
-              banner={banner}
-              slideIndex={idx}
-              allProducts={allProducts}
-              defaultFeatured={featuredProducts}
-              cartSlugs={cartSlugs}
-              onAddToQuote={onAddToQuote}
-              onInspectProduct={onInspectProduct}
-              onBannerAction={onBannerAction}
-            />
-          </div>
-        ))}
+            <ChevronLeft size={20} strokeWidth={1.75} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => goToSlide(safeActiveSlide + 1, true)}
+            aria-label="Próxima campanha"
+            className="pointer-events-auto w-11 h-11 rounded-full bg-ink-950/70 hover:bg-ink-950/95 backdrop-blur-sm border border-white/25 text-white flex items-center justify-center shadow-lg transition-all duration-200 hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-white touch-manipulation"
+          >
+            <ChevronRight size={20} strokeWidth={1.75} />
+          </button>
+        </div>
+
+        {/* Fluid Crossfade Slides */}
+        <div role="group" aria-label="Slides das campanhas" className="relative w-full">
+          {banners.map((banner, idx) => {
+            const isActive = idx === safeActiveSlide;
+            return (
+              <div
+                key={banner.id}
+                role="group"
+                aria-roledescription="slide"
+                aria-label={`${idx + 1} de ${slideCount}`}
+                aria-hidden={!isActive}
+                className={`hero-fade-slide w-full ${
+                  isActive
+                    ? 'relative z-10 opacity-100 scale-100'
+                    : 'absolute inset-0 z-0 opacity-0 scale-[1.015] pointer-events-none'
+                }`}
+              >
+                <DynamicBannerSlide
+                  banner={banner}
+                  slideIndex={idx}
+                  isActive={isActive}
+                  allProducts={allProducts}
+                  defaultFeatured={featuredProducts}
+                  cartSlugs={cartSlugs}
+                  onAddToQuote={onAddToQuote}
+                  onInspectProduct={onInspectProduct}
+                  onBannerAction={onBannerAction}
+                />
+              </div>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Visually hidden polite status region (silent on initial load, updated after settle) */}
+      {/* Visually hidden polite status region (silent on automatic ticks; updates on manual nav) */}
       <p className="sr-only" role="status" aria-live="polite">
         {statusAnnouncement}
       </p>
 
-      {/* Accessible Floating Slide Markers (no bottom black bar; >= 28x28px hit targets) */}
+      {/* Dedicated Non-Overlapping Controls Bar with Fluid Progress Pill & Pause/Play */}
       <nav
         aria-label="Escolher campanha"
-        className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center justify-center gap-1 px-2.5 py-1 rounded-full bg-ink-950/65 backdrop-blur-md border border-white/15 shadow-lg"
+        className="w-full py-2 px-4 bg-ink-950 border-t border-white/10 flex items-center justify-center gap-1.5"
       >
         <button
           type="button"
-          onClick={() => {
-            const base = pendingTargetRef.current ?? activeSlide;
-            scrollToSlide(base - 1);
-          }}
+          onClick={() => goToSlide(safeActiveSlide - 1, true)}
           aria-label="Slide anterior"
           className="sm:hidden w-8 h-8 rounded-full border border-white/20 text-white/85 flex items-center justify-center touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           <ChevronLeft size={16} strokeWidth={1.75} />
         </button>
+
         {banners.map((banner, idx) => {
-          const active = idx === activeSlide;
+          const active = idx === safeActiveSlide;
           return (
             <button
               key={`marker-${banner.id}`}
               type="button"
-              onClick={() => scrollToSlide(idx)}
+              onClick={() => goToSlide(idx, true)}
               aria-current={active ? 'true' : undefined}
               aria-label={`Ir para campanha ${idx + 1}: ${banner.name}`}
               className="min-w-[28px] min-h-[28px] px-1 flex items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer touch-manipulation"
             >
-              <span
-                className={`block h-2 rounded-full transition-all duration-200 ${
-                  active ? 'w-7 bg-white' : 'w-2 bg-white/40 hover:bg-white/65'
-                }`}
-              />
+              {active ? (
+                <span className="relative block w-10 h-2 rounded-full bg-white/25 overflow-hidden">
+                  <span
+                    key={`prog-${safeActiveSlide}-${cycleId}`}
+                    className="hero-progress-bar absolute inset-0 rounded-full bg-white"
+                    style={{
+                      animationDuration: `${AUTOPLAY_INTERVAL_MS}ms`,
+                      animationPlayState: isAutoplayRunning ? 'running' : 'paused',
+                    }}
+                  />
+                </span>
+              ) : (
+                <span className="block h-2 w-2 rounded-full bg-white/35 hover:bg-white/65 transition-all duration-200" />
+              )}
             </button>
           );
         })}
+
         <button
           type="button"
-          onClick={() => {
-            const base = pendingTargetRef.current ?? activeSlide;
-            scrollToSlide(base + 1);
-          }}
+          onClick={() => goToSlide(safeActiveSlide + 1, true)}
           aria-label="Próximo slide"
           className="sm:hidden w-8 h-8 rounded-full border border-white/20 text-white/85 flex items-center justify-center touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           <ChevronRight size={16} strokeWidth={1.75} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (prefersReducedMotion && !userPaused) {
+              setPrefersReducedMotion(false);
+              setUserPaused(false);
+            } else {
+              setUserPaused(p => !p);
+            }
+          }}
+          aria-label={
+            userPaused || prefersReducedMotion
+              ? 'Retomar alternância automática'
+              : 'Pausar alternância automática'
+          }
+          title={
+            userPaused || prefersReducedMotion
+              ? 'Retomar alternância automática'
+              : 'Pausar alternância automática'
+          }
+          className="ml-1.5 w-7 h-7 rounded-full border border-white/15 bg-white/5 hover:bg-white/15 text-white/75 hover:text-white flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer touch-manipulation"
+        >
+          {userPaused || prefersReducedMotion ? (
+            <Play size={12} strokeWidth={2} />
+          ) : (
+            <Pause size={12} strokeWidth={2} />
+          )}
         </button>
       </nav>
     </section>
