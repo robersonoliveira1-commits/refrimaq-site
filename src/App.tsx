@@ -225,12 +225,14 @@ export default function App() {
       return;
     }
     if (resolved.kind === 'url') {
-      if (resolved.external) {
+      if (resolved.external && /^https?:\/\//i.test(resolved.href)) {
         window.open(resolved.href, '_blank', 'noopener,noreferrer');
       } else if (resolved.href.startsWith('#')) {
         scrollToElement(resolved.href.slice(1));
+      } else if (resolved.href.startsWith('/') && !resolved.href.startsWith('//')) {
+        window.location.assign(resolved.href);
       } else {
-        window.location.href = resolved.href;
+        scrollToElement('catalogo');
       }
       return;
     }

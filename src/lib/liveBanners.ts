@@ -255,6 +255,76 @@ const VALID_ACTIONS = new Set<BannerActionType>([
   'url',
 ]);
 
+const SAFE_ANCHOR_RE = /^#[A-Za-z0-9_-]+$/;
+const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/i;
+
+function hasControlChars(val: string): boolean {
+  for (let i = 0; i < val.length; i++) {
+    const code = val.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/**
+ * Validates and sanitizes navigation URLs coming from CMS/database records.
+ * Allows only https://, http://, safe in-page anchors (#section), or same-origin
+ * relative paths (/path). Blocks javascript:, data:, vbscript:, and protocol-relative // URLs.
+ */
+export function sanitizeSafeNavigationHref(
+  raw: string | null | undefined
+): { href: string; external: boolean } | null {
+  const val = (raw ?? '').trim();
+  if (!val || hasControlChars(val)) return null;
+
+  if (val.startsWith('#')) {
+    return SAFE_ANCHOR_RE.test(val) ? { href: val, external: false } : null;
+  }
+
+  if (val.startsWith('/')) {
+    if (val.startsWith('//') || val.startsWith('/\\')) return null;
+    return { href: val, external: false };
+  }
+
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return { href: parsed.toString(), external: true };
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * Validates image URLs so CMS/database rows can never inject javascript: or SVG data URIs.
+ */
+export function sanitizeSafeImageUrl(raw: string | null | undefined): string {
+  const val = (raw ?? '').trim();
+  if (!val || hasControlChars(val)) return '';
+
+  if (val.startsWith('/')) {
+    return val.startsWith('//') || val.startsWith('/\\') ? '' : val;
+  }
+
+  if (SAFE_DATA_IMAGE_RE.test(val)) {
+    return val;
+  }
+
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return '';
+  }
+
+  return '';
+}
+
 export function mapRawSiteBanner(row: RawSiteBanner): SiteBanner {
   const mode: BannerMode = VALID_MODES.has(row.mode as BannerMode)
     ? (row.mode as BannerMode)
@@ -280,8 +350,8 @@ export function mapRawSiteBanner(row: RawSiteBanner): SiteBanner {
     secondaryCtaLabel: (row.secondary_cta_label ?? '').trim(),
     actionType,
     actionValue: (row.action_value ?? '').trim(),
-    desktopImageUrl: (row.desktop_image_url ?? '').trim(),
-    mobileImageUrl: (row.mobile_image_url ?? '').trim(),
+    desktopImageUrl: sanitizeSafeImageUrl(row.desktop_image_url),
+    mobileImageUrl: sanitizeSafeImageUrl(row.mobile_image_url),
     imageAlt: (row.image_alt ?? '').trim() || (row.headline ?? row.name ?? 'Campanha Refrimaq').trim(),
     featuredProductSlugs: Array.isArray(row.featured_product_slugs)
       ? row.featured_product_slugs.filter(Boolean)
@@ -336,8 +406,11 @@ export function resolveBannerAction(banner: SiteBanner): ResolvedBannerAction {
     return { kind: 'whatsapp', url: buildBannerWhatsAppUrl(banner) };
   }
   if (banner.actionType === 'url' && val) {
-    const isExternal = /^https?:\/\//i.test(val);
-    return { kind: 'url', href: val, external: isExternal };
+    const safe = sanitizeSafeNavigationHref(val);
+    if (safe) {
+      return { kind: 'url', href: safe.href, external: safe.external };
+    }
+    return { kind: 'catalog' };
   }
   return { kind: 'catalog' };
 }

@@ -1,4 +1,5 @@
 import { CATALOG_PRODUCTS, CATEGORIES } from '../data/catalog';
+import { sanitizeSafeImageUrl } from './liveBanners';
 import {
   CatalogProduct,
   CategoryId,
@@ -63,7 +64,7 @@ function mapRowToCatalogProduct(row: RawSiteProduct): CatalogProduct {
       : null;
 
   const fallbackLocal = FALLBACK_BY_SLUG.get(row.slug);
-  const image = (row.image_url ?? '').trim() || fallbackLocal?.image || '/media/logo-dark.svg';
+  const image = sanitizeSafeImageUrl(row.image_url) || fallbackLocal?.image || '/media/logo-dark.svg';
   const title = (row.title ?? '').trim() || 'Equipamento Refrimaq';
   const rawDescription = row.description ?? '';
   const itemCode = (row.item_code ?? '').trim() || extractFallbackItemCode(rawDescription);

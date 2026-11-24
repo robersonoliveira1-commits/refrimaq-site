@@ -7,6 +7,8 @@ import {
   isBannerActiveOnDate,
   mapRawSiteBanner,
   resolveBannerAction,
+  sanitizeSafeImageUrl,
+  sanitizeSafeNavigationHref,
 } from '../src/lib/liveBanners';
 
 let passed = 0;
@@ -169,6 +171,44 @@ test('mapRawSiteBanner preserves empty CTA on artwork banners so built-in artwor
 
   assert.equal(artworkMapped.mode, 'artwork');
   assert.equal(artworkMapped.ctaLabel, '');
+});
+
+test('security: banner navigation and image URLs reject javascript:, data:, and protocol-relative schemes', () => {
+  // Unsafe schemes must fall back to catalog (never execute via window.location)
+  assert.deepEqual(
+    resolveBannerAction(makeBanner({ actionType: 'url', actionValue: 'javascript:alert(1)' })),
+    { kind: 'catalog' }
+  );
+  assert.deepEqual(
+    resolveBannerAction(makeBanner({ actionType: 'url', actionValue: 'JAVASCRIPT:void(0)' })),
+    { kind: 'catalog' }
+  );
+  assert.deepEqual(
+    resolveBannerAction(makeBanner({ actionType: 'url', actionValue: 'data:text/html,<h1>x</h1>' })),
+    { kind: 'catalog' }
+  );
+  assert.deepEqual(
+    resolveBannerAction(makeBanner({ actionType: 'url', actionValue: '//evil.example/phish' })),
+    { kind: 'catalog' }
+  );
+
+  // Safe schemes remain allowed
+  assert.deepEqual(sanitizeSafeNavigationHref('#servicos'), { href: '#servicos', external: false });
+  assert.deepEqual(sanitizeSafeNavigationHref('/produtos'), { href: '/produtos', external: false });
+  assert.deepEqual(sanitizeSafeNavigationHref('https://refrimaqrs.com.br/ofertas'), {
+    href: 'https://refrimaqrs.com.br/ofertas',
+    external: true,
+  });
+
+  // Image sanitizer rejects javascript: and SVG data URIs while allowing https and relative paths
+  assert.equal(sanitizeSafeImageUrl('javascript:alert(1)'), '');
+  assert.equal(sanitizeSafeImageUrl('data:image/svg+xml;base64,PHN2Zz4='), '');
+  assert.equal(sanitizeSafeImageUrl('//evil.example/img.png'), '');
+  assert.equal(sanitizeSafeImageUrl('/media/products/test.jpg'), '/media/products/test.jpg');
+  assert.equal(
+    sanitizeSafeImageUrl('https://jqiktictlttegtyshwsr.supabase.co/storage/v1/object/public/a.webp'),
+    'https://jqiktictlttegtyshwsr.supabase.co/storage/v1/object/public/a.webp'
+  );
 });
 
 console.log(`\nAll ${passed} liveBanners tests passed!`);
