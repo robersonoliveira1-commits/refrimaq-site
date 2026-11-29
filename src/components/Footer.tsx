@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PhoneCall, Mail, MapPin, Send, Check } from 'lucide-react';
+import { PhoneCall, Mail, MapPin, Send, Check, Loader2, AlertCircle } from 'lucide-react';
 import {
   CategoryId,
   REFRIMAQ_CNPJ,
@@ -8,7 +8,12 @@ import {
   REFRIMAQ_WHATSAPP_SECONDARY,
 } from '../lib/quoteEngine';
 import { CATEGORIES } from '../data/catalog';
-import { ServiceActivityType } from '../lib/serviceVisitEngine';
+import { formatPhoneBr, ServiceActivityType } from '../lib/serviceVisitEngine';
+import {
+  CommercialLeadSubmissionResult,
+  submitCommercialLead,
+  validateCommercialLead,
+} from '../lib/commercialLeadEngine';
 
 interface FooterProps {
   onSelectCategory: (cat: CategoryId) => void;
@@ -21,67 +26,172 @@ export default function Footer({
   onGoSection,
   onOpenServiceVisit,
 }: FooterProps) {
-  const [leadName, setLeadName] = useState('');
-  const [leadContact, setLeadContact] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+  const [companyName, setCompanyName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [honeypot, setHoneypot] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<CommercialLeadSubmissionResult | null>(null);
 
-  function handleLeadSubmit(e: React.FormEvent) {
+  async function handleLeadSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!leadName.trim() || !leadContact.trim()) return;
-    const msg = `Olá, Refrimaq. Meu nome é ${leadName.trim()} (${leadContact.trim()}) e gostaria de receber novidades e tabela comercial.`;
-    window.open(
-      `https://wa.me/${REFRIMAQ_WHATSAPP_PRIMARY}?text=${encodeURIComponent(msg)}`,
-      '_blank',
-      'noopener,noreferrer'
-    );
-    setSubmitted(true);
-    setLeadName('');
-    setLeadContact('');
-    setTimeout(() => setSubmitted(false), 3000);
+    if (submitting) return;
+
+    const draft = { companyName, phone, email, honeypot };
+    const localError = validateCommercialLead(draft);
+    if (localError) {
+      setFeedback({
+        ok: false,
+        message: localError,
+        mailtoUrl: '',
+        whatsappUrl: '',
+      });
+      return;
+    }
+
+    setSubmitting(true);
+    setFeedback(null);
+    const result = await submitCommercialLead(draft);
+    setSubmitting(false);
+    setFeedback(result);
+
+    if (result.ok) {
+      setCompanyName('');
+      setPhone('');
+      setEmail('');
+      setHoneypot('');
+    }
   }
 
   return (
     <footer id="contato">
-      {/* Direct Quote / Newsletter Capture Strip — Refrimaq Cobalt Accent (Lojas Memo rhythm) */}
+      {/* Direct Commercial Table / Launches Capture Strip — Refrimaq Cobalt Accent */}
       <div className="bg-brand-500 text-white">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div>
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
+          <div className="shrink-0">
             <h2 className="text-lg sm:text-xl font-medium text-white">
               Receba tabela comercial e lançamentos
             </h2>
             <p className="text-sm text-white/80 mt-0.5">
-              Fale direto com a equipe comercial Refrimaq pelo WhatsApp ou e-mail
+              Preencha os dados da sua empresa para receber a tabela comercial por e-mail
             </p>
           </div>
 
-          <form
-            onSubmit={handleLeadSubmit}
-            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto"
-          >
-            <input
-              type="text"
-              required
-              value={leadName}
-              onChange={e => setLeadName(e.target.value)}
-              placeholder="Nome ou empresa"
-              className="h-11 px-3.5 rounded-[8px] bg-white text-ink-900 placeholder:text-ink-500 text-sm focus:outline-none sm:w-52"
-            />
-            <input
-              type="text"
-              required
-              value={leadContact}
-              onChange={e => setLeadContact(e.target.value)}
-              placeholder="WhatsApp ou e-mail"
-              className="h-11 px-3.5 rounded-[8px] bg-white text-ink-900 placeholder:text-ink-500 text-sm focus:outline-none sm:w-56"
-            />
-            <button
-              type="submit"
-              className="h-11 px-5 rounded-[8px] bg-ink-950 hover:bg-ink-900 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors shrink-0"
+          <div className="w-full xl:w-auto">
+            <form
+              onSubmit={handleLeadSubmit}
+              noValidate
+              className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2.5 w-full xl:w-auto"
             >
-              {submitted ? <Check size={15} strokeWidth={1.75} /> : <Send size={15} strokeWidth={1.5} />}
-              {submitted ? 'Abrindo WhatsApp' : 'Solicitar'}
-            </button>
-          </form>
+              {/* Honeypot anti-spam oculto */}
+              <input
+                type="text"
+                name="_honey"
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                value={honeypot}
+                onChange={e => setHoneypot(e.target.value)}
+                className="sr-only"
+              />
+
+              <input
+                type="text"
+                required
+                aria-label="Nome da empresa"
+                autoComplete="organization"
+                value={companyName}
+                onChange={e => {
+                  setCompanyName(e.target.value);
+                  if (feedback) setFeedback(null);
+                }}
+                placeholder="Nome da empresa"
+                className="h-11 px-3.5 rounded-[8px] bg-white text-ink-900 placeholder:text-ink-500 text-sm focus:outline-none focus:ring-2 focus:ring-white/60 lg:w-52"
+              />
+              <input
+                type="tel"
+                required
+                aria-label="Telefone de contato"
+                autoComplete="tel"
+                value={phone}
+                onChange={e => {
+                  setPhone(formatPhoneBr(e.target.value));
+                  if (feedback) setFeedback(null);
+                }}
+                placeholder="Telefone de contato"
+                className="h-11 px-3.5 rounded-[8px] bg-white text-ink-900 placeholder:text-ink-500 text-sm focus:outline-none focus:ring-2 focus:ring-white/60 lg:w-44"
+              />
+              <input
+                type="email"
+                required
+                aria-label="E-mail"
+                autoComplete="email"
+                value={email}
+                onChange={e => {
+                  setEmail(e.target.value);
+                  if (feedback) setFeedback(null);
+                }}
+                placeholder="E-mail"
+                className="h-11 px-3.5 rounded-[8px] bg-white text-ink-900 placeholder:text-ink-500 text-sm focus:outline-none focus:ring-2 focus:ring-white/60 sm:col-span-2 lg:w-56"
+              />
+              <button
+                type="submit"
+                disabled={submitting}
+                className="h-11 px-5 rounded-[8px] bg-ink-950 hover:bg-ink-900 disabled:opacity-70 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors shrink-0 sm:col-span-2 lg:w-auto"
+              >
+                {submitting ? (
+                  <Loader2 size={15} strokeWidth={1.75} className="animate-spin" />
+                ) : feedback?.ok ? (
+                  <Check size={15} strokeWidth={1.75} />
+                ) : (
+                  <Send size={15} strokeWidth={1.5} />
+                )}
+                {submitting ? 'Enviando...' : feedback?.ok ? 'Enviado' : 'Solicitar'}
+              </button>
+            </form>
+
+            {feedback && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`mt-2.5 rounded-[8px] px-3.5 py-2 text-xs flex flex-wrap items-center gap-2 ${
+                  feedback.ok
+                    ? 'bg-emerald-950/50 border border-emerald-300/40 text-emerald-50'
+                    : 'bg-ink-950/60 border border-white/25 text-white'
+                }`}
+              >
+                {feedback.ok ? (
+                  <Check size={14} className="shrink-0 text-emerald-300" />
+                ) : (
+                  <AlertCircle size={14} className="shrink-0 text-amber-300" />
+                )}
+                <span>{feedback.message}</span>
+                {!feedback.ok && feedback.mailtoUrl && (
+                  <span className="inline-flex items-center gap-2 ml-auto">
+                    <a
+                      href={feedback.mailtoUrl}
+                      className="underline font-medium hover:text-white/90"
+                    >
+                      Enviar por e-mail
+                    </a>
+                    {feedback.whatsappUrl && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <a
+                          href={feedback.whatsappUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline font-medium hover:text-white/90"
+                        >
+                          WhatsApp
+                        </a>
+                      </>
+                    )}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
