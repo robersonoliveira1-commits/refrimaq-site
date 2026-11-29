@@ -81,7 +81,7 @@ export default function Footer({
             <form
               onSubmit={handleLeadSubmit}
               noValidate
-              className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2.5 w-full xl:w-auto"
+              className="relative grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2.5 w-full xl:w-auto"
             >
               {/* Honeypot anti-spam oculto */}
               <input

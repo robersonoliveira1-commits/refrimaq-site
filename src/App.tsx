@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MessageCircle, X, ArrowRight } from 'lucide-react';
 import { CATALOG_PRODUCTS } from './data/catalog';
 import { fetchLiveSiteCatalog } from './lib/liveCatalog';
@@ -42,6 +42,44 @@ export default function App() {
   const [serviceVisitActivity, setServiceVisitActivity] = useState<ServiceActivityType | null>(null);
   const [inspectedProduct, setInspectedProduct] = useState<CatalogProduct | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const userScrolledRef = useRef(false);
+
+  // Força abertura sempre no topo (foco no banner) quando não há âncora explícita na URL
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+
+    const markUserScrolled = () => {
+      userScrolledRef.current = true;
+    };
+    window.addEventListener('wheel', markUserScrolled, { passive: true, once: true });
+    window.addEventListener('touchstart', markUserScrolled, { passive: true, once: true });
+    window.addEventListener('keydown', markUserScrolled, { passive: true, once: true });
+
+    const hashId = window.location.hash.replace(/^#/, '').trim();
+    if (!hashId) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      const rafId = window.requestAnimationFrame(() => {
+        if (!userScrolledRef.current) {
+          window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+        }
+      });
+      return () => {
+        window.cancelAnimationFrame(rafId);
+        window.removeEventListener('wheel', markUserScrolled);
+        window.removeEventListener('touchstart', markUserScrolled);
+        window.removeEventListener('keydown', markUserScrolled);
+      };
+    }
+
+    return () => {
+      window.removeEventListener('wheel', markUserScrolled);
+      window.removeEventListener('touchstart', markUserScrolled);
+      window.removeEventListener('keydown', markUserScrolled);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -52,6 +90,14 @@ export default function App() {
           setProducts(catalogRes.products);
         }
         setBanners(liveBanners);
+        // Mantém o foco no banner após carregar banners/catálogo assíncronos se o visitante não rolou
+        if (!userScrolledRef.current && !window.location.hash) {
+          window.requestAnimationFrame(() => {
+            if (!userScrolledRef.current) {
+              window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+            }
+          });
+        }
       }
     );
     return () => {
