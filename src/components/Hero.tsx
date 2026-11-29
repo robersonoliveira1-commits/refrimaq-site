@@ -16,6 +16,7 @@ interface HeroProps {
   allProducts: CatalogProduct[];
   featuredProducts: CatalogProduct[];
   banners: SiteBanner[];
+  bannersLoading?: boolean;
   onExploreCatalog: () => void;
   onAddToQuote: (product: CatalogProduct) => void;
   onInspectProduct: (product: CatalogProduct) => void;
@@ -553,6 +554,7 @@ export default function Hero({
   allProducts,
   featuredProducts,
   banners,
+  bannersLoading = false,
   onExploreCatalog,
   onAddToQuote,
   onInspectProduct,
@@ -644,7 +646,21 @@ export default function Hero({
     };
   }, [isAutoplayRunning, safeActiveSlide, cycleId, goToSlide]);
 
-  // 0 active dynamic campaigns -> preserve exact default institutional Hero
+  // Enquanto os banners ativos carregam do Supabase (1ª visita), exibe palco claro neutro
+  // com altura reservada — evitando o flash da tela preta institucional antes dos banners
+  if (slideCount === 0 && bannersLoading) {
+    return (
+      <section
+        aria-label="Carregando campanhas em destaque"
+        aria-busy="true"
+        className="w-full bg-ink-100 border-b border-ink-200/80"
+      >
+        <div className="w-full aspect-[15/16] sm:aspect-auto sm:h-[380px] md:h-[460px] lg:h-[520px] xl:h-[560px] 2xl:h-[600px] bg-gradient-to-r from-ink-100 via-ink-50 to-ink-100 animate-pulse" />
+      </section>
+    );
+  }
+
+  // 0 active dynamic campaigns (após carregar) -> fallback institucional discreto
   if (slideCount === 0) {
     return (
       <DefaultInstitutionalHero
@@ -660,7 +676,7 @@ export default function Hero({
   // 1 active dynamic campaign -> render clean standalone Hero without carousel chrome
   if (slideCount === 1) {
     return (
-      <section aria-label={banners[0].name}>
+      <section aria-label={banners[0].name} className="hero-stage-enter">
         <DynamicBannerSlide
           banner={banners[0]}
           slideIndex={0}
@@ -683,7 +699,7 @@ export default function Hero({
     <section
       aria-roledescription="carousel"
       aria-label="Campanhas em destaque Refrimaq"
-      className="relative select-none"
+      className="relative select-none hero-stage-enter"
       style={{ backgroundColor: activeBg }}
       onFocus={e => {
         if (e.target.matches(':focus-visible')) {

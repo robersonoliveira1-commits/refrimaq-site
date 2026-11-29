@@ -415,6 +415,48 @@ export function resolveBannerAction(banner: SiteBanner): ResolvedBannerAction {
   return { kind: 'catalog' };
 }
 
+const BANNER_CACHE_STORAGE_KEY = 'refrimaq_site_banners_cache_v1';
+
+/**
+ * Reads previously fetched active banners from localStorage so repeat visits
+ * render directly on the live hero banners on Frame 0 (zero flash / zero CLS),
+ * re-validating both schedule dates and safe image/navigation URLs.
+ */
+export function readCachedSiteBanners(
+  todayIso: string = getTodayPlainIsoDate()
+): SiteBanner[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(BANNER_CACHE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is SiteBanner => Boolean(item && typeof item === 'object' && 'id' in item))
+      .map(b => ({
+        ...b,
+        desktopImageUrl: sanitizeSafeImageUrl(b.desktopImageUrl),
+        mobileImageUrl: sanitizeSafeImageUrl(b.mobileImageUrl),
+      }))
+      .filter(b => isBannerActiveOnDate(b, todayIso));
+  } catch {
+    return [];
+  }
+}
+
+export function writeCachedSiteBanners(banners: SiteBanner[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    if (banners.length === 0) {
+      window.localStorage.removeItem(BANNER_CACHE_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(BANNER_CACHE_STORAGE_KEY, JSON.stringify(banners));
+    }
+  } catch {
+    // Ignore storage quota or private-mode errors silently
+  }
+}
+
 /**
  * Fetches active, currently scheduled hero banners from Supabase `public.site_banners`.
  * Gracefully returns `[]` if Supabase is unconfigured, offline, or the table is not yet created,
@@ -438,9 +480,11 @@ export async function fetchLiveSiteBanners(
 
     if (error || !data) return [];
 
-    return (data as RawSiteBanner[])
+    const activeBanners = (data as RawSiteBanner[])
       .map(mapRawSiteBanner)
       .filter(b => isBannerActiveOnDate(b, todayIso));
+    writeCachedSiteBanners(activeBanners);
+    return activeBanners;
   } catch {
     return [];
   }

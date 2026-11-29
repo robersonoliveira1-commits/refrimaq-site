@@ -6,8 +6,10 @@ import {
   SiteBanner,
   fetchLiveSiteBanners,
   getHeroTheme,
+  readCachedSiteBanners,
   resolveBannerAction,
 } from './lib/liveBanners';
+import { isSupabaseConfigured } from './lib/supabase';
 import {
   CatalogProduct,
   CategoryId,
@@ -32,7 +34,10 @@ import { ServiceActivityType } from './lib/serviceVisitEngine';
 
 export default function App() {
   const [products, setProducts] = useState<CatalogProduct[]>(CATALOG_PRODUCTS);
-  const [banners, setBanners] = useState<SiteBanner[]>([]);
+  const [banners, setBanners] = useState<SiteBanner[]>(() => readCachedSiteBanners());
+  const [bannersLoading, setBannersLoading] = useState<boolean>(
+    () => isSupabaseConfigured && readCachedSiteBanners().length === 0
+  );
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,14 +88,13 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchLiveSiteCatalog(), fetchLiveSiteBanners()]).then(
-      ([catalogRes, liveBanners]) => {
+
+    // Busca banners de forma independente para renderizar imediatamente sem esperar o catálogo completo
+    fetchLiveSiteBanners()
+      .then(liveBanners => {
         if (!active) return;
-        if (catalogRes.products.length > 0) {
-          setProducts(catalogRes.products);
-        }
         setBanners(liveBanners);
-        // Mantém o foco no banner após carregar banners/catálogo assíncronos se o visitante não rolou
+        setBannersLoading(false);
         if (!userScrolledRef.current && !window.location.hash) {
           window.requestAnimationFrame(() => {
             if (!userScrolledRef.current) {
@@ -98,8 +102,25 @@ export default function App() {
             }
           });
         }
+      })
+      .catch(() => {
+        if (active) setBannersLoading(false);
+      });
+
+    fetchLiveSiteCatalog().then(catalogRes => {
+      if (!active) return;
+      if (catalogRes.products.length > 0) {
+        setProducts(catalogRes.products);
       }
-    );
+      if (!userScrolledRef.current && !window.location.hash) {
+        window.requestAnimationFrame(() => {
+          if (!userScrolledRef.current) {
+            window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+          }
+        });
+      }
+    });
+
     return () => {
       active = false;
     };
@@ -343,6 +364,7 @@ export default function App() {
           allProducts={products}
           featuredProducts={heroShowcase}
           banners={banners}
+          bannersLoading={bannersLoading}
           onExploreCatalog={() => scrollToElement('catalogo')}
           onAddToQuote={p => handleAddToQuote(p, 1)}
           onInspectProduct={setInspectedProduct}
