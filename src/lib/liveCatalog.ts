@@ -25,19 +25,84 @@ interface RawSiteProduct {
   specs: string | null;
   description: string | null;
   image_url: string | null;
+  gallery_urls?: string[] | string | null;
   featured: boolean | null;
   active: boolean | null;
 }
 
+const MAX_PRODUCT_IMAGES = 3;
 const ITEM_CODE_TAG_RE = /\s*\[C[oó]d:\s*([^\]]+)\]\s*/gi;
+const GALLERY_TAG_RE = /\s*\[Fotos:\s*([^\]]+)\]\s*/gi;
 
 function extractFallbackItemCode(description: string | null | undefined): string {
   const match = (description ?? '').match(/\[C[oó]d:\s*([^\]]+)\]/i);
   return match ? match[1].replace(/\s+/g, ' ').trim() : '';
 }
 
+function extractFallbackGalleryUrls(description: string | null | undefined): string[] {
+  const match = (description ?? '').match(/\[Fotos:\s*([^\]]+)\]/i);
+  if (!match) return [];
+  return match[1]
+    .split('|')
+    .map(u => u.trim())
+    .filter(Boolean);
+}
+
 function stripFallbackItemCode(description: string | null | undefined): string {
-  return (description ?? '').replace(ITEM_CODE_TAG_RE, ' ').replace(/\s+\n/g, '\n').trim();
+  return (description ?? '')
+    .replace(ITEM_CODE_TAG_RE, ' ')
+    .replace(GALLERY_TAG_RE, ' ')
+    .replace(/\s+\n/g, '\n')
+    .trim();
+}
+
+export function resolveSafeProductGallery(
+  rawImageUrl: string | null | undefined,
+  rawGalleryUrls: string[] | string | null | undefined,
+  rawDescription: string | null | undefined,
+  fallbackImage?: string
+): string[] {
+  const rawCandidates: string[] = [];
+  if (rawImageUrl) rawCandidates.push(rawImageUrl);
+
+  if (Array.isArray(rawGalleryUrls)) {
+    for (const item of rawGalleryUrls) {
+      if (typeof item === 'string' && item.trim()) rawCandidates.push(item);
+    }
+  } else if (typeof rawGalleryUrls === 'string' && rawGalleryUrls.trim()) {
+    const trimmed = rawGalleryUrls.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (typeof item === 'string' && item.trim()) rawCandidates.push(item);
+          }
+        }
+      } catch {
+        // ignore malformed json
+      }
+    } else {
+      rawCandidates.push(...trimmed.split('|'));
+    }
+  }
+
+  rawCandidates.push(...extractFallbackGalleryUrls(rawDescription));
+
+  const seen = new Set<string>();
+  const safeImages: string[] = [];
+  for (const candidate of rawCandidates) {
+    const safe = sanitizeSafeImageUrl(candidate);
+    if (!safe || seen.has(safe)) continue;
+    seen.add(safe);
+    safeImages.push(safe);
+    if (safeImages.length >= MAX_PRODUCT_IMAGES) break;
+  }
+
+  if (safeImages.length === 0) {
+    safeImages.push(fallbackImage || '/media/logo-dark.svg');
+  }
+  return safeImages;
 }
 
 const FALLBACK_BY_SLUG = new Map<string, CatalogProduct>(
@@ -64,9 +129,15 @@ function mapRowToCatalogProduct(row: RawSiteProduct): CatalogProduct {
       : null;
 
   const fallbackLocal = FALLBACK_BY_SLUG.get(row.slug);
-  const image = sanitizeSafeImageUrl(row.image_url) || fallbackLocal?.image || '/media/logo-dark.svg';
-  const title = (row.title ?? '').trim() || 'Equipamento Refrimaq';
   const rawDescription = row.description ?? '';
+  const images = resolveSafeProductGallery(
+    row.image_url,
+    row.gallery_urls,
+    rawDescription,
+    fallbackLocal?.image
+  );
+  const image = images[0];
+  const title = (row.title ?? '').trim() || 'Equipamento Refrimaq';
   const itemCode = (row.item_code ?? '').trim() || extractFallbackItemCode(rawDescription);
   const description =
     stripFallbackItemCode(rawDescription) ||
@@ -88,6 +159,7 @@ function mapRowToCatalogProduct(row: RawSiteProduct): CatalogProduct {
     description,
     specs,
     image,
+    images,
     featured: Boolean(row.featured),
     brand: (row.brand ?? '').trim() || 'Memo',
   };

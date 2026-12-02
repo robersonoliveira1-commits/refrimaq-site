@@ -1,5 +1,15 @@
-import { useEffect, useState } from 'react';
-import { X, Plus, Minus, MessageCircle, Check, ShieldCheck, Truck } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  X,
+  Plus,
+  Minus,
+  MessageCircle,
+  Check,
+  ShieldCheck,
+  Truck,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 import {
   CatalogProduct,
   buildWhatsAppQuoteUrl,
@@ -18,23 +28,42 @@ export default function ProductModal({
 }: ProductModalProps) {
   const [qty, setQty] = useState(1);
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [activeImageIdx, setActiveImageIdx] = useState(0);
+
+  const gallery = useMemo(() => {
+    if (!product) return [];
+    const list =
+      product.images && product.images.length > 0
+        ? product.images.filter(Boolean).slice(0, 3)
+        : [product.image];
+    return list.length > 0 ? list : [product.image];
+  }, [product]);
 
   useEffect(() => {
     setQty(1);
     setAddedFeedback(false);
+    setActiveImageIdx(0);
   }, [product?.slug]);
 
   useEffect(() => {
     if (!product) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose();
+      if (gallery.length > 1 && e.key === 'ArrowRight') {
+        setActiveImageIdx(prev => (prev + 1) % gallery.length);
+      }
+      if (gallery.length > 1 && e.key === 'ArrowLeft') {
+        setActiveImageIdx(prev => (prev - 1 + gallery.length) % gallery.length);
+      }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [product, onClose]);
+  }, [product, onClose, gallery.length]);
 
   if (!product) return null;
 
+  const safeImageIdx = Math.min(activeImageIdx, Math.max(0, gallery.length - 1));
+  const currentImage = gallery[safeImageIdx] || product.image;
   const directWhatsAppUrl = buildWhatsAppQuoteUrl([{ product, quantity: qty }]);
 
   function handleAdd() {
@@ -84,13 +113,68 @@ export default function ProductModal({
 
         <div className="flex-1 overflow-y-auto p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-            {/* Image */}
-            <div className="bg-ink-50 border border-ink-200 rounded-[12px] aspect-square p-6 flex items-center justify-center">
-              <img
-                src={product.image}
-                alt={product.title}
-                className="max-h-full max-w-full object-contain"
-              />
+            {/* Image gallery (up to 3 photos) */}
+            <div className="space-y-3">
+              <div className="relative bg-ink-50 border border-ink-200 rounded-[12px] aspect-square p-6 flex items-center justify-center overflow-hidden">
+                <img
+                  src={currentImage}
+                  alt={`${product.title}${gallery.length > 1 ? ` — foto ${safeImageIdx + 1} de ${gallery.length}` : ''}`}
+                  className="max-h-full max-w-full object-contain"
+                />
+                {gallery.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveImageIdx(prev => (prev - 1 + gallery.length) % gallery.length)
+                      }
+                      aria-label="Foto anterior"
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white border border-ink-200 text-ink-700 shadow-sm flex items-center justify-center transition-colors"
+                    >
+                      <ChevronLeft size={18} strokeWidth={1.75} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveImageIdx(prev => (prev + 1) % gallery.length)}
+                      aria-label="Próxima foto"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white border border-ink-200 text-ink-700 shadow-sm flex items-center justify-center transition-colors"
+                    >
+                      <ChevronRight size={18} strokeWidth={1.75} />
+                    </button>
+                    <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-full bg-ink-900/75 text-white font-mono text-[11px] tabular-nums">
+                      {safeImageIdx + 1} / {gallery.length}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {gallery.length > 1 && (
+                <div className="grid grid-cols-3 gap-2.5">
+                  {gallery.map((imgUrl, idx) => {
+                    const isActive = idx === safeImageIdx;
+                    return (
+                      <button
+                        key={`${imgUrl}-${idx}`}
+                        type="button"
+                        onClick={() => setActiveImageIdx(idx)}
+                        aria-label={`Ver foto ${idx + 1} de ${gallery.length}`}
+                        aria-current={isActive ? 'true' : undefined}
+                        className={`aspect-square rounded-[10px] bg-ink-50 border p-2 flex items-center justify-center overflow-hidden transition-all ${
+                          isActive
+                            ? 'border-brand-500 ring-2 ring-brand-500/20 bg-white'
+                            : 'border-ink-200 hover:border-ink-400 opacity-75 hover:opacity-100'
+                        }`}
+                      >
+                        <img
+                          src={imgUrl}
+                          alt={`${product.title} — miniatura ${idx + 1}`}
+                          className="max-h-full max-w-full object-contain"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Details */}

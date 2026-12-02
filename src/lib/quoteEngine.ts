@@ -22,6 +22,7 @@ export interface CatalogProduct {
   description: string;
   specs: string;
   image: string;
+  images?: string[];
   featured?: boolean;
   brand?: string;
 }
